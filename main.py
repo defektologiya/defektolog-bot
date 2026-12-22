@@ -93,6 +93,7 @@ a.btn,button.btn{display:inline-block;border:0;border-radius:12px;padding:12px 1
 .item{background:#f3f7fc;border-radius:14px;padding:16px}.item h3{margin:0 0 8px;font-size:17px}.item p{margin:0;color:#5d6c83;line-height:1.5}
 .activity{margin-top:18px;background:#fff8ed;border:1px solid #f6dfb8;border-radius:16px;padding:18px}
 .choices button{margin:5px 5px 0 0}.feedback{font-weight:700;min-height:24px;margin-top:12px}
+.scoreboard{background:linear-gradient(120deg,#fff3d9,#ffe7ed);border:1px solid #f4d9b7;border-radius:18px;padding:18px;margin:18px 0}.scoretop{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-weight:800}.bar{height:13px;background:#fff;border-radius:99px;overflow:hidden;margin:12px 0}.bar span{display:block;height:100%;width:0;background:linear-gradient(90deg,#f3a43b,#e86b73);transition:width .3s}.level{color:#80501b;font-weight:700}.activity button:disabled{opacity:.65;cursor:default}.reset{background:#64748b!important;margin-top:10px}
 .back{display:inline-block;margin-top:18px;color:#2369b4;text-decoration:none;font-weight:700}
 footer{text-align:center;color:#8290a4;padding:22px;border-top:1px solid #e5ebf3}
 </style>
@@ -130,30 +131,16 @@ footer{text-align:center;color:#8290a4;padding:22px;border-top:1px solid #e5ebf3
 </section>
 
 <section class="panel" id="kids">
- <h2>🧸 Bolalar uchun qiziqarli mashqlar</h2>
- <p class="intro">Mashqlarni shoshilmasdan bajaring. Katta yoshli kishi bolaga o‘qib berishi va yordam berishi mumkin.</p>
- <div class="activity">
-  <h3>1. Rangni top!</h3><p>Quyidagi ranglardan <strong>qizil</strong> rangni tanlang.</p>
-  <button class="btn" style="background:#d94b4b" onclick="answer(this,'color','ok')">Qizil 🔴</button>
-  <button class="btn" style="background:#3478d4" onclick="answer(this,'color','no')">Ko‘k 🔵</button>
-  <button class="btn" style="background:#29965a" onclick="answer(this,'color','no')">Yashil 🟢</button>
-  <div class="feedback" id="color-feedback" aria-live="polite"></div>
- </div>
- <div class="activity">
-  <h3>2. Shaklni tani!</h3><p>Qaysi shakl dumaloq?</p>
-  <button class="btn" onclick="answer(this,'shape','no')">Kvadrat ◼️</button>
-  <button class="btn" onclick="answer(this,'shape','ok')">Doira 🔴</button>
-  <button class="btn" onclick="answer(this,'shape','no')">Uchburchak 🔺</button>
-  <div class="feedback" id="shape-feedback" aria-live="polite"></div>
- </div>
- <div class="activity">
-  <h3>3. Sanab ko‘r!</h3><p>🍎 🍎 🍎 — nechta olma bor?</p>
-  <button class="btn" onclick="answer(this,'count','no')">2 ta</button>
-  <button class="btn" onclick="answer(this,'count','ok')">3 ta</button>
-  <button class="btn" onclick="answer(this,'count','no')">4 ta</button>
-  <div class="feedback" id="count-feedback" aria-live="polite"></div>
- </div>
- <a class="back" href="/">← Bosh sahifaga qaytish</a>
+ <h2>🧸 Bolalar uchun quvnoq bilim olami</h2>
+ <p class="intro">Topshiriqlarni bajaring, yulduzchalar to‘plang va yangi darajaga chiqing. Xato qilish ham o‘rganishning bir qismi!</p>
+ <div class="scoreboard"><div class="scoretop"><span>⭐ Ballar: <b id="points">0</b></span><span>🏅 Nishon: <b id="badge">Boshlovchi</b></span></div><div class="bar"><span id="progress"></span></div><div class="level" id="levelText"></div><button class="btn reset" onclick="resetGame()">Ballarni yangidan boshlash</button></div>
+ <div class="activity" data-task="color"><h3>1. Rangni top! 🎨</h3><p>Qizil rangni tanlang.</p><button class="btn" style="background:#d94b4b" onclick="answer(this,'color',true)">Qizil 🔴</button><button class="btn" style="background:#3478d4" onclick="answer(this,'color',false)">Ko‘k 🔵</button><button class="btn" style="background:#29965a" onclick="answer(this,'color',false)">Yashil 🟢</button><div class="feedback" id="color-feedback"></div></div>
+ <div class="activity" data-task="shape"><h3>2. Shaklni tani! 🔷</h3><p>Qaysi shakl dumaloq?</p><button class="btn" onclick="answer(this,'shape',false)">Kvadrat ◼️</button><button class="btn" onclick="answer(this,'shape',true)">Doira 🔴</button><button class="btn" onclick="answer(this,'shape',false)">Uchburchak 🔺</button><div class="feedback" id="shape-feedback"></div></div>
+ <div class="activity" data-task="count"><h3>3. Sanab ko‘r! 🍎</h3><p>🍎 🍎 🍎 — nechta olma bor?</p><button class="btn" onclick="answer(this,'count',false)">2 ta</button><button class="btn" onclick="answer(this,'count',true)">3 ta</button><button class="btn" onclick="answer(this,'count',false)">4 ta</button><div class="feedback" id="count-feedback"></div></div>
+ <div class="activity" data-task="animal"><h3>4. Hayvon tovushi 🐱</h3><p>Mushuk qanday ovoz chiqaradi?</p><button class="btn" onclick="answer(this,'animal',true)">Miyov-miyov</button><button class="btn" onclick="answer(this,'animal',false)">Vov-vov</button><button class="btn" onclick="answer(this,'animal',false)">Mo‘-mo‘</button><div class="feedback" id="animal-feedback"></div></div>
+ <div class="activity" data-task="number"><h3>5. Sonni top! 🔢</h3><p>2 dan keyin qaysi son keladi?</p><button class="btn" onclick="answer(this,'number',false)">1</button><button class="btn" onclick="answer(this,'number',true)">3</button><button class="btn" onclick="answer(this,'number',false)">5</button><div class="feedback" id="number-feedback"></div></div>
+ <div class="activity" data-task="fruit"><h3>6. Mevani top! 🍌</h3><p>Qaysi biri meva?</p><button class="btn" onclick="answer(this,'fruit',false)">Stul</button><button class="btn" onclick="answer(this,'fruit',true)">Banan 🍌</button><button class="btn" onclick="answer(this,'fruit',false)">Kitob</button><div class="feedback" id="fruit-feedback"></div></div>
+ <p id="celebrate" class="level"></p><a class="back" href="/">← Bosh sahifaga qaytish</a>
 </section>
 </main>
 <footer>© Defektologiya platformasi · Mehr bilan o‘rganamiz</footer>
@@ -162,10 +149,12 @@ const params=new URLSearchParams(location.search);
 const mode=params.get('mode');
 if(mode==='specialist') document.getElementById('specialist').classList.add('active');
 if(mode==='kids') document.getElementById('kids').classList.add('active');
-function answer(button,task,result){
- const feedback=document.getElementById(task+'-feedback');
- feedback.textContent=result==='ok'?'Barakalla! To‘g‘ri javob! ⭐':'Yana bir bor urinib ko‘r! 😊';
-}
+let points=Number(localStorage.getItem('defektologKidsPoints')||0);
+const completed=JSON.parse(localStorage.getItem('defektologKidsDone')||'[]');
+function renderScore(){document.getElementById('points').textContent=points;const levels=[{min:0,name:'Boshlovchi'},{min:30,name:'Zukko'},{min:60,name:'Bilimdon'},{min:100,name:'Yulduzcha'}];let current=levels[0],next=null;levels.forEach((item,i)=>{if(points>=item.min){current=item;next=levels[i+1]||null;}});document.getElementById('badge').textContent=current.name;const base=current.min,goal=next?next.min:100;document.getElementById('progress').style.width=(next?Math.min(100,((points-base)/(goal-base))*100):100)+'%';document.getElementById('levelText').textContent=next?'Keyingi daraja: '+next.name+' — yana '+Math.max(0,next.min-points)+' ball!':'Ajoyib! Barcha darajalarni zabt etdingiz! 🏆';document.querySelectorAll('[data-task]').forEach(card=>{if(completed.includes(card.dataset.task)){card.querySelectorAll('button').forEach(b=>b.disabled=true);}});}
+function answer(button,task,correct){const feedback=document.getElementById(task+'-feedback');if(completed.includes(task))return;if(correct){points+=10;completed.push(task);localStorage.setItem('defektologKidsPoints',String(points));localStorage.setItem('defektologKidsDone',JSON.stringify(completed));feedback.textContent='Barakalla! +10 ball ⭐';document.querySelectorAll('[data-task="'+task+'"] button').forEach(b=>b.disabled=true);document.getElementById('celebrate').textContent='Ajoyib! Davom eting! 🎉';renderScore();}else{feedback.textContent='Yana urinib ko‘ring. Siz uddalaysiz! 😊';}}
+function resetGame(){points=0;completed.length=0;localStorage.removeItem('defektologKidsPoints');localStorage.removeItem('defektologKidsDone');document.querySelectorAll('[data-task] button').forEach(b=>b.disabled=false);document.querySelectorAll('.feedback').forEach(el=>el.textContent='');document.getElementById('celebrate').textContent='Yangi o‘yin boshlandi! Omad! 🌟';renderScore();}
+renderScore();
 </script>
 </body>
 </html>""")
