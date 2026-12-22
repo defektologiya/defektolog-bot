@@ -40,7 +40,11 @@ async def db():
         if not DATABASE_URL:
             raise RuntimeError("DATABASE_URL is not configured")
         url = DATABASE_URL.replace("postgresql://", "postgres://", 1)
-        pool = await asyncpg.create_pool(url, min_size=1, max_size=5, command_timeout=30)
+        async def init_connection(conn):
+            import json
+            await conn.set_type_codec("json", schema="pg_catalog", encoder=json.dumps, decoder=json.loads)
+            await conn.set_type_codec("jsonb", schema="pg_catalog", encoder=json.dumps, decoder=json.loads)
+        pool = await asyncpg.create_pool(url, min_size=1, max_size=5, command_timeout=30, init=init_connection)
         async with pool.acquire() as c:
             await c.execute("""
             CREATE TABLE IF NOT EXISTS users(
@@ -115,7 +119,7 @@ async def start_handler(message: Message):
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="👩‍🏫 Defektologiya bo‘limi", url=specialist)],
         [InlineKeyboardButton(text="🧸 Bolalar bo‘limi", url=f"{SITE_URL}/?mode=kids")],
-        [InlineKeyboardButton(text="⭐ Premium / obuna", callback_data="premium")],
+        [InlineKeyboardButton(text="⭐ Premium / obuna", url="https://t.me/Defektolog1bot?start=premium")],
     ])
     await message.answer(
         "Assalomu alaykum! 🌿 Defektologiya platformasiga xush kelibsiz.\n\n"
