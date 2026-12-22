@@ -103,6 +103,13 @@ async def bot_send_admin(text):
 
 @dp.message(CommandStart())
 async def start_handler(message: Message):
+    if message.text and message.text.strip().endswith('premium'):
+        p = await db()
+        async with p.acquire() as c:
+            row = await c.fetchrow("INSERT INTO premium_requests(telegram_id) VALUES($1) RETURNING id", message.from_user.id)
+        await message.answer("Premium so‘rovingiz yuborildi. 10 000 so‘m / 30 kun. Admin tasdig‘idan keyin faollashadi.")
+        await notify_admin(f"⭐ Premium so‘rovi #{row['id']} — Telegram ID: {message.from_user.id}. Tasdiqlash: /approve {row['id']}")
+        return
     p = await db()
     tg_id = message.from_user.id
     async with p.acquire() as c:
