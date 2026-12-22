@@ -232,7 +232,9 @@ async def stream_end(message: Message):
 
 async def run_bot():
     b=Bot(BOT_TOKEN)
-    try: await dp.start_polling(b,allowed_updates=dp.resolve_used_update_types())
+    try:
+        await b.delete_webhook(drop_pending_updates=False)
+        await dp.start_polling(b,allowed_updates=dp.resolve_used_update_types())
     finally: await b.session.close()
 
 @asynccontextmanager
