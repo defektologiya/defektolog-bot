@@ -325,7 +325,8 @@ async def complete(request: Request):
             await c.execute("SELECT pg_advisory_xact_lock(hashtext($1))",digest(key))
             row=await c.fetchrow("SELECT points,completed FROM child_progress WHERE child_key=$1 FOR UPDATE",digest(key))
             done=list(row["completed"]) if row else []
-        if task in done: return {"ok":True,"already":True,"points":row["points"]}
+            if task in done:
+                return {"ok":True,"already":True,"points":row["points"]}
             done.append(task)
             points=(row["points"] if row else 0)+10
             await c.execute("""INSERT INTO child_progress(child_key,points,completed) VALUES($1,$2,$3::jsonb)
