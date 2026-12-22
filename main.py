@@ -4,6 +4,8 @@ import html
 import logging
 import os
 import secrets
+import urllib.request
+from pathlib import Path
 from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
@@ -13,7 +15,7 @@ from aiogram import Bot, Dispatcher
 from aiogram.filters import Command, CommandStart
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, Message
 from fastapi import FastAPI, Request, HTTPException
-from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse, FileResponse
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("defektologiya")
@@ -24,6 +26,38 @@ ADMIN_ID = 6414357228
 PREMIUM_PRICE = 10000
 PREMIUM_DAYS = 30
 TRIAL_HOURS = 24
+BOOKS_DIR = Path(os.getenv("BOOKS_DIR", "/tmp/defektolog-books"))
+OPEN_BOOKS = {
+    "disability-studies-inclusive-education.pdf": "https://openbooks.uct.ac.za/uct/catalog/download/51/77/2551?inline=1",
+    "child-growth-and-development.pdf": "https://drive.google.com/uc?export=download&id=1B4e6oKPTFeUE9tXsJMcjsczb6Kj7EfEb",
+}
+
+
+def _download_book(filename, url):
+    BOOKS_DIR.mkdir(parents=True, exist_ok=True)
+    target = BOOKS_DIR / filename
+    if target.exists() and target.stat().st_size > 1024:
+        return True
+    request = urllib.request.Request(url, headers={"User-Agent": "DefektologiyaOpenLibrary/1.0"})
+    try:
+        with urllib.request.urlopen(request, timeout=35) as response:
+            content_type = response.headers.get("Content-Type", "").lower()
+            data = response.read(100 * 1024 * 1024 + 1)
+        if len(data) > 100 * 1024 * 1024 or not data.startswith(b"%PDF-"):
+            log.warning("Open book download skipped (%s; content-type=%s)", filename, content_type)
+            return False
+        temp = target.with_suffix(target.suffix + ".part")
+        temp.write_bytes(data)
+        temp.replace(target)
+        log.info("Open-licensed book downloaded: %s (%s bytes)", filename, len(data))
+        return True
+    except Exception:
+        log.exception("Open book download failed: %s", filename)
+        return False
+
+
+async def download_open_books():
+    await asyncio.gather(*(asyncio.to_thread(_download_book, name, url) for name, url in OPEN_BOOKS.items()))
 dp = Dispatcher()
 bot_task = None
 pool = None
@@ -241,6 +275,7 @@ async def run_bot():
 async def lifespan(app: FastAPI):
     global bot_task
     await db()
+    await download_open_books()
     if BOT_TOKEN: bot_task=asyncio.create_task(run_bot())
     else: log.warning("BOT_TOKEN missing; website only")
     yield
@@ -257,6 +292,15 @@ async def session_info(request):
     p=await db()
     async with p.acquire() as c:
         return await c.fetchrow("SELECT telegram_id,kind FROM web_sessions WHERE token_hash=$1 AND expires_at>NOW()",digest(token))
+
+@app.get("/books/{filename}")
+async def get_book(filename: str):
+    if filename not in OPEN_BOOKS:
+        raise HTTPException(404, "Book not found")
+    path = BOOKS_DIR / filename
+    if not path.exists():
+        raise HTTPException(503, "PDF hozircha serverga yuklanmagan. Keyinroq urinib ko‘ring.")
+    return FileResponse(path, media_type="application/pdf", filename=filename)
 
 @app.get("/health")
 async def health():
@@ -425,18 +469,18 @@ document.getElementById("lang").addEventListener("change",e=>{lang=e.target.valu
 function openMode(m){document.querySelectorAll(".panel").forEach(x=>x.classList.remove("active"));document.getElementById(m).classList.add("active");history.replaceState(null,"","/?mode="+m);if(m==="specialist")loadSpecialist();if(m==="kids")loadProgress();if(m==="admin")loadAdmin();document.getElementById(m).scrollIntoView({behavior:"smooth",block:"start"})}
 async function loadSpecialist(){const el=document.getElementById("specialistContent");try{const r=await fetch("/api/me");const d=await r.json();if(!d.authorized||!["specialist","admin"].includes(d.kind)){el.innerHTML="<p>🔒 Bo‘lim yopiq. Telegram botdan ruxsat havolasini oling.</p>";return}document.getElementById("library").style.display="block";const items=lang==="ru"?[["🗣","Логопедия","Звуки речи, фонематическое восприятие, словарь и связная речь."],["👂","Сурдопедагогика","Обучение детей с нарушениями слуха."],["👁","Тифлопедагогика","Методики обучения детей с нарушениями зрения."],["🧩","Олигофренопедагогика","Поддержка обучения при интеллектуальных особенностях."],["🧠","Специальная педагогика","Индивидуальные образовательные маршруты и коррекция."],["🌈","Инклюзивное образование","Адаптация среды и совместное обучение."],["🧩","Аутизм: образовательные подходы","Структурированное обучение и визуальная поддержка."],["🧒","Детская психология","Развитие, общение и эмоциональные навыки."],["📋","Диагностика","Наблюдение, оценка и планирование занятий."],["✋","Коррекционные упражнения","Практические задания и развитие навыков."],["🌍","Зарубежные исследования","Международные научные публикации и рекомендации."],["📚","Открытые книги и пособия","Материалы с открытой лицензией или разрешением."]]:[["🗣","Logopediya","Nutq tovushlari, fonematik idrok, lug‘at va bog‘lanishli nutq."],["👂","Surdopedagogika","Eshitishida qiyinchiligi bo‘lgan bolalar ta’limi."],["👁","Tiflopedagogika","Ko‘rish imkoniyati cheklangan bolalar metodikalari."],["🧩","Oligofrenopedagogika","Intellektual rivojlanish xususiyatlarida ta’limni qo‘llab-quvvatlash."],["🧠","Maxsus pedagogika","Individual ta’lim yo‘nalishlari va korreksion yondashuv."],["🌈","Inklyuziv ta’lim","Ta’lim muhitini moslashtirish va hamkorlik."],["🧩","Autizm bo‘yicha metodikalar","Tuzilmali ta’lim va vizual ko‘mak."],["🧒","Bolalar psixologiyasi","Rivojlanish, muloqot va hissiy ko‘nikmalar."],["📋","Diagnostika","Kuzatish, baholash va mashg‘ulot rejalash."],["✋","Korreksion mashqlar","Amaliy topshiriqlar va ko‘nikmalarni rivojlantirish."],["🌍","Xorijiy tadqiqotlar","Xalqaro ilmiy maqolalar va tavsiyalar."],["📚","Ochiq kitoblar va qo‘llanmalar","Ochiq litsenziyali yoki ruxsat berilgan materiallar."]];document.getElementById("libraryTiles").innerHTML=items.map(x=>"<div class='tile'><h3>"+x[0]+" "+x[1]+"</h3><p>"+x[2]+"</p></div>").join("");
 const books=lang==="ru"?[
-["Disability Studies in Inclusive Education","Judith McKenzie и др. · Инклюзивное образование · CC BY","https://openbooks.uct.ac.za/uct/catalog/book/51","Открыть книгу / PDF"],
+["Disability Studies in Inclusive Education","Judith McKenzie и др. · Инклюзивное образование · CC BY","/books/disability-studies-inclusive-education.pdf","Скачать PDF с сервера"],
 ["Inclusive Education Strategies: A Textbook","Renáta Tichá и др. · Практики инклюзивного обучения","https://ici-s.umn.edu/products/kUXQjLOkSy-YdzqaH","Бесплатный PDF"],
-["Child Growth and Development","Jennifer Paris, Antoinette Ricardo, Dawn Rymond · CC BY","https://open.umn.edu/opentextbooks/textbooks/750","PDF / читать"],
+["Child Growth and Development","Jennifer Paris, Antoinette Ricardo, Dawn Rymond · CC BY","/books/child-growth-and-development.pdf","Скачать PDF с сервера"],
 ["The Whole Child: Development in the Early Years","Deirdre Budzyna, Doris Buckley · CC BY-NC-SA","https://rotel.pressbooks.pub/whole-child/","Читать / PDF"],
 ["Human Development","Portland State University · CC BY-NC-SA","https://pdxscholar.library.pdx.edu/pdxopen/35/","Читать / PDF"],
 ["Lifespan Development","Stephanie Hazen, Celeste Mazur · CC BY-NC-SA","https://mlpp.pressbooks.pub/lifespandevelopment1720/","Читать книгу"],
 ["Inclusive Education Booklet Collection","UNICEF · 14 тематических пособий","https://www.unicef.org/lac/en/reports/inclusive-education-booklet-collection","Открыть коллекцию PDF"],
 ["Teaching the Student with Autism Spectrum Disorder","Manitoba Education · практическое руководство","https://edu.gov.mb.ca/k12/specedu/aut/pdf/ASD_Document.pdf","Открыть PDF"]
 ]:[
-["Disability Studies in Inclusive Education","Judith McKenzie va boshq. · Inklyuziv ta’lim · CC BY","https://openbooks.uct.ac.za/uct/catalog/book/51","Kitobni ochish / PDF"],
+["Disability Studies in Inclusive Education","Judith McKenzie va boshq. · Inklyuziv ta’lim · CC BY","/books/disability-studies-inclusive-education.pdf","Serverdan PDF yuklash"],
 ["Inclusive Education Strategies: A Textbook","Renáta Tichá va boshq. · Inklyuziv ta’lim amaliyoti","https://ici-s.umn.edu/products/kUXQjLOkSy-YdzqaH","Bepul PDF"],
-["Child Growth and Development","Jennifer Paris, Antoinette Ricardo, Dawn Rymond · CC BY","https://open.umn.edu/opentextbooks/textbooks/750","PDF / o‘qish"],
+["Child Growth and Development","Jennifer Paris, Antoinette Ricardo, Dawn Rymond · CC BY","/books/child-growth-and-development.pdf","Serverdan PDF yuklash"],
 ["The Whole Child: Development in the Early Years","Deirdre Budzyna, Doris Buckley · CC BY-NC-SA","https://rotel.pressbooks.pub/whole-child/","O‘qish / PDF"],
 ["Human Development","Portland State University · CC BY-NC-SA","https://pdxscholar.library.pdx.edu/pdxopen/35/","O‘qish / PDF"],
 ["Lifespan Development","Stephanie Hazen, Celeste Mazur · CC BY-NC-SA","https://mlpp.pressbooks.pub/lifespandevelopment1720/","Kitobni o‘qish"],
