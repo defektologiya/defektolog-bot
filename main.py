@@ -161,9 +161,9 @@ async def approve_premium(message: Message):
         req=await c.fetchrow("SELECT * FROM premium_requests WHERE id=$1 AND status='pending'",int(parts[1]))
         if not req:
             await message.answer("Kutilayotgan so‘rov topilmadi."); return
-        until=now()+timedelta(days=PREMIUM_DAYS)
         await c.execute("UPDATE premium_requests SET status='approved',decided_at=NOW() WHERE id=$1",req["id"])
-        await c.execute("UPDATE users SET premium_until=$2 WHERE telegram_id=$1",req["telegram_id"],until)
+        await c.execute("""INSERT INTO users(telegram_id,premium_until) VALUES($1,NOW()+INTERVAL '30 days')
+          ON CONFLICT(telegram_id) DO UPDATE SET premium_until=GREATEST(COALESCE(users.premium_until,NOW()),NOW())+INTERVAL '30 days'""",req["telegram_id"])
     await message.answer(f"Premium faollashtirildi: {req['telegram_id']} — 30 kun.")
     try:
         b=Bot(BOT_TOKEN); await b.send_message(req["telegram_id"],"⭐ Premium obunangiz admin tomonidan faollashtirildi. 30 kun foydalanishingiz mumkin."); await b.session.close()
@@ -317,16 +317,20 @@ async def complete(request: Request):
     consent=bool(data.get("guardian_consent",False))
     if len(key)<24 or len(key)>80 or not task or len(task)>60: raise HTTPException(400,"Invalid request")
     if not consent: raise HTTPException(403,"Ota-ona yoki vasiy roziligi kerak")
+    allowed_tasks={"speech","memory","attention","logic","motor"}
+    if task not in allowed_tasks: raise HTTPException(400,"Unknown activity")
     p=await db()
     async with p.acquire() as c:
-        row=await c.fetchrow("SELECT points,completed FROM child_progress WHERE child_key=$1 FOR UPDATE",digest(key))
-        done=list(row["completed"]) if row else []
+        async with c.transaction():
+            await c.execute("SELECT pg_advisory_xact_lock(hashtext($1))",digest(key))
+            row=await c.fetchrow("SELECT points,completed FROM child_progress WHERE child_key=$1 FOR UPDATE",digest(key))
+            done=list(row["completed"]) if row else []
         if task in done: return {"ok":True,"already":True,"points":row["points"]}
-        done.append(task)
-        points=(row["points"] if row else 0)+10
-        await c.execute("""INSERT INTO child_progress(child_key,points,completed) VALUES($1,$2,$3::jsonb)
-          ON CONFLICT(child_key) DO UPDATE SET points=EXCLUDED.points,completed=EXCLUDED.completed,updated_at=NOW()""",
-          digest(key),points,done)
+            done.append(task)
+            points=(row["points"] if row else 0)+10
+            await c.execute("""INSERT INTO child_progress(child_key,points,completed) VALUES($1,$2,$3::jsonb)
+              ON CONFLICT(child_key) DO UPDATE SET points=EXCLUDED.points,completed=EXCLUDED.completed,updated_at=NOW()""",
+              digest(key),points,done)
     await notify_admin(f"🧸 Bolalar mashqi bajarildi. Anonim profil: {digest(key)[:10]}; mashq: {task}; jami ball: {points}.")
     return {"ok":True,"points":points,"completed":done}
 
@@ -352,10 +356,29 @@ async def admin_approve(request_id:int,request:Request):
     async with p.acquire() as c:
         r=await c.fetchrow("SELECT telegram_id FROM premium_requests WHERE id=$1 AND status='pending'",request_id)
         if not r: raise HTTPException(404,"Request not found")
-        until=now()+timedelta(days=PREMIUM_DAYS)
         await c.execute("UPDATE premium_requests SET status='approved',decided_at=NOW() WHERE id=$1",request_id)
-        await c.execute("UPDATE users SET premium_until=$2 WHERE telegram_id=$1",r["telegram_id"],until)
-    await notify_admin(f"Premium #{request_id} tasdiqlandi.")
+        await c.execute("""INSERT INTO users(telegram_id,premium_until) VALUES($1,NOW()+INTERVAL '30 days')
+          ON CONFLICT(telegram_id) DO UPDATE SET premium_until=GREATEST(COALESCE(users.premium_until,NOW()),NOW())+INTERVAL '30 days'""",r["telegram_id"])
+    try:
+        b=Bot(BOT_TOKEN)
+        try: await b.send_message(r["telegram_id"],"⭐ Premium obunangiz faollashtirildi. 30 kun foydalanishingiz mumkin.")
+        finally: await b.session.close()
+    except Exception: log.exception("Premium activation notification failed")
+    return {"ok":True}
+
+@app.post("/api/admin/reject/{request_id}")
+async def admin_reject(request_id:int,request:Request):
+    s=await session_info(request)
+    if not s or s["kind"]!="admin" or s["telegram_id"]!=ADMIN_ID: raise HTTPException(403,"Admin only")
+    p=await db()
+    async with p.acquire() as c:
+        r=await c.fetchrow("UPDATE premium_requests SET status='rejected',decided_at=NOW() WHERE id=$1 AND status='pending' RETURNING telegram_id",request_id)
+    if not r: raise HTTPException(404,"Request not found")
+    try:
+        b=Bot(BOT_TOKEN)
+        try: await b.send_message(r["telegram_id"],"Premium so‘rovingiz hozircha tasdiqlanmadi. Batafsil ma’lumot uchun administratorga murojaat qiling.")
+        finally: await b.session.close()
+    except Exception: log.exception("Premium rejection notification failed")
     return {"ok":True}
 
 @app.get("/",response_class=HTMLResponse)
@@ -381,7 +404,7 @@ header{background:#fff;border-bottom:1px solid var(--line);position:sticky;top:0
 <article class="card"><div class="ico">🧸</div><span class="pill" style="background:#fff2e8;color:#9b5c2b">Ochiq bo‘lim</span><h3 data-i="kids">Bolalar olami</h3><p data-i="kidsText">Nutq, diqqat, xotira, mantiq va mayda motorikani rivojlantiruvchi mashqlar.</p><button class="btn orange" onclick="openMode('kids')" data-i="play">Mashqlarni boshlash</button></article>
 <article class="card"><div class="ico">⭐</div><span class="pill">Premium</span><h3 data-i="premium">Premium imkoniyatlar</h3><p data-i="premiumText">Maxsus materiallar va kengaytirilgan resurslar. 10 000 so‘m / 30 kun.</p><a class="btn light" href="https://t.me/Defektolog1bot" data-i="bot">Telegram bot</a></article>
 </div>
-<section class="panel" id="specialist"><h2 data-i="specialist">👩‍🏫 Defektologiya markazi</h2><p class="muted" data-i="authNote">Bu bo‘limga faqat Telegram bot orqali tasdiqlangan foydalanuvchilar kira oladi.</p><div id="specialistContent"></div><a class="btn light" href="https://t.me/Defektolog1bot" data-i="getAccess">Botdan ruxsat olish</a></section>
+<section class="panel" id="specialist"><h2 data-i="specialist">👩‍🏫 Defektologiya markazi</h2><p class="muted" data-i="authNote">Bu bo‘limga faqat Telegram bot orqali tasdiqlangan foydalanuvchilar kira oladi.</p><div id="specialistContent"></div><div id="library" style="display:none"><div class="sectionhead"><div><h2 data-i="library">Elektron kutubxona</h2><p data-i="librarySub">Defektologiya bo‘yicha asosiy ilmiy va amaliy yo‘nalishlar</p></div></div><div class="tiles" id="libraryTiles"></div><p class="muted" id="libraryNote"></p></div><a class="btn light" href="https://t.me/Defektolog1bot" data-i="getAccess">Botdan ruxsat olish</a></section>
 <section class="panel" id="kids"><h2 data-i="kids">🧸 Bolalar olami</h2><p class="muted" data-i="kidsIntro">Ota-ona yoki vasiy roziligi bilan mashqlar natijasi saqlanadi. Ism, telefon yoki boshqa shaxsiy ma’lumot so‘ralmaydi.</p><label style="display:block;margin:12px 0"><input type="checkbox" id="consent"> <span data-i="consent">Men ota-ona yoki vasiy sifatida anonim mashq natijalarini saqlashga roziman.</span></label><div class="score">⭐ <span data-i="points">Ballar</span>: <b id="points">0</b> <span id="level">Boshlovchi</span></div>
 <div class="activity" data-task="speech"><h3>🗣 1. Tovushni tingla</h3><p>“A” tovushini ayting va eshiting.</p><button class="btn light" onclick="speak('A')">🔊 Eshitish</button><button class="btn" onclick="complete('speech')">Bajardim</button><div class="feedback" id="speech-f"></div></div>
 <div class="activity" data-task="memory"><h3>🧠 2. Xotira</h3><p>Olma, kitob, quyosh so‘zlarini eslab qoling.</p><button class="btn light" onclick="speak('Olma. Kitob. Quyosh.')">🔊 Tinglash</button><button class="btn" onclick="complete('memory')">Bajardim</button><div class="feedback" id="memory-f"></div></div>
@@ -391,10 +414,7 @@ header{background:#fff;border-bottom:1px solid var(--line);position:sticky;top:0
 <div class="stream"><h3>📺 Jonli efir</h3><p id="streamText">Yaqin orada bo‘ladi.</p><a id="streamLink" class="btn" style="display:none" target="_blank" rel="noopener">Jonli efirga ulanish</a></div>
 </section>
 <section class="panel" id="admin"><h2>🔐 Admin boshqaruvi</h2><div id="adminData" class="adminbox">Ma’lumot yuklanmoqda...</div></section>
-<section class="sectionhead" id="library"><div><h2 data-i="library">Elektron kutubxona</h2><p data-i="librarySub">Defektologiya bo‘yicha asosiy ilmiy va amaliy yo‘nalishlar</p></div></section>
-<div class="tiles">
-<div class="tile"><h3>🗣 Logopediya</h3><p>Nutq tovushlari, fonematik idrok, lug‘at va bog‘lanishli nutq.</p></div><div class="tile"><h3>👂 Surdopedagogika</h3><p>Eshitishida qiyinchiligi bo‘lgan bolalar ta’limi.</p></div><div class="tile"><h3>👁 Tiflopedagogika</h3><p>Ko‘rish imkoniyati cheklangan bolalar uchun metodikalar.</p></div><div class="tile"><h3>🧩 Maxsus pedagogika</h3><p>Individual ta’lim va korreksion yondashuvlar.</p></div><div class="tile"><h3>🌈 Inklyuziv ta’lim</h3><p>Ta’lim muhitini moslashtirish va hamkorlik.</p></div><div class="tile"><h3>🌍 Xorijiy manbalar</h3><p>Ochiq litsenziyali ilmiy maqolalar va xalqaro metodikalar.</p></div>
-</div>
+
 </main><footer>© Defektologiya platformasi · O‘zbekcha / Русский</footer>
 <script>
 const T={uz:{eyebrow:"BILIM VA RIVOJLANISH MAYDONI",hero:"Har bir bolaning imkoniyati — yangi qadam.",intro:"Defektologlar, pedagoglar, ota-onalar va bolalar uchun yagona ta’lim platformasi. Metodik materiallar, rivojlantiruvchi mashqlar va foydali resurslar bir joyda.",explore:"Platformani ko‘rish →",directions:"Asosiy yo‘nalishlar",directionSub:"Kerakli bo‘limni tanlang",specialist:"Defektologiya markazi",specialistText:"Ilmiy-metodik manbalar, diagnostika, korreksion mashg‘ulotlar va amaliy tavsiyalar.",kids:"Bolalar olami",kidsText:"Nutq, diqqat, xotira, mantiq va mayda motorikani rivojlantiruvchi mashqlar.",premium:"Premium imkoniyatlar",premiumText:"Maxsus materiallar va kengaytirilgan resurslar. 10 000 so‘m / 30 kun.",enter:"Kirish",play:"Mashqlarni boshlash",bot:"Telegram bot",authNote:"Bu bo‘limga faqat Telegram bot orqali tasdiqlangan foydalanuvchilar kira oladi.",getAccess:"Botdan ruxsat olish",kidsIntro:"Ota-ona yoki vasiy roziligi bilan mashqlar natijasi saqlanadi. Ism, telefon yoki boshqa shaxsiy ma’lumot so‘ralmaydi.",consent:"Men ota-ona yoki vasiy sifatida anonim mashq natijalarini saqlashga roziman.",points:"Ballar",library:"Elektron kutubxona",librarySub:"Defektologiya bo‘yicha asosiy ilmiy va amaliy yo‘nalishlar"},ru:{eyebrow:"ПРОСТРАНСТВО ЗНАНИЙ И РАЗВИТИЯ",hero:"Возможности каждого ребёнка — новый шаг.",intro:"Образовательная платформа для дефектологов, педагогов, родителей и детей. Методические материалы, развивающие упражнения и полезные ресурсы в одном месте.",explore:"Открыть платформу →",directions:"Основные направления",directionSub:"Выберите нужный раздел",specialist:"Центр дефектологии",specialistText:"Научно-методические ресурсы, диагностика, коррекционные занятия и практические рекомендации.",kids:"Мир детей",kidsText:"Упражнения для развития речи, внимания, памяти, логики и мелкой моторики.",premium:"Возможности Premium",premiumText:"Специальные материалы и расширенные ресурсы. 10 000 сум / 30 дней.",enter:"Войти",play:"Начать упражнения",bot:"Telegram-бот",authNote:"Доступ в этот раздел предоставляется только после подтверждения через Telegram-бота.",getAccess:"Получить доступ через бот",kidsIntro:"Результаты сохраняются только с согласия родителя или опекуна. Имя, телефон и другие личные данные не запрашиваются.",consent:"Я родитель или опекун и согласен(на) на сохранение анонимных результатов занятий.",points:"Баллы",library:"Электронная библиотека",librarySub:"Основные научные и практические направления дефектологии"}};
@@ -402,12 +422,13 @@ let lang="uz",childKey=localStorage.getItem("childKey");if(!childKey){childKey=c
 function tr(k){return (T[lang]||T.uz)[k]||k}
 document.getElementById("lang").addEventListener("change",e=>{lang=e.target.value;document.querySelectorAll("[data-i]").forEach(el=>el.textContent=tr(el.dataset.i))});
 function openMode(m){document.querySelectorAll(".panel").forEach(x=>x.classList.remove("active"));document.getElementById(m).classList.add("active");history.replaceState(null,"","/?mode="+m);if(m==="specialist")loadSpecialist();if(m==="kids")loadProgress();if(m==="admin")loadAdmin();document.getElementById(m).scrollIntoView({behavior:"smooth",block:"start"})}
-async function loadSpecialist(){const el=document.getElementById("specialistContent");try{const r=await fetch("/api/me");const d=await r.json();if(!d.authorized){el.innerHTML="<p>🔒 Bo‘lim yopiq. Telegram botdan ruxsat havolasini oling.</p>";return}el.innerHTML="<div class='tiles'><div class='tile'><h3>🗣 Logopediya</h3><p>Nutqni rivojlantirish metodikalari.</p></div><div class='tile'><h3>👂 Surdopedagogika</h3><p>Eshitish ta’limi bo‘yicha manbalar.</p></div><div class='tile'><h3>👁 Tiflopedagogika</h3><p>Ko‘rish imkoniyati bo‘yicha metodikalar.</p></div><div class='tile'><h3>🧠 Diagnostika</h3><p>Kuzatuv va baholash namunalari.</p></div><div class='tile'><h3>🌈 Inklyuziv ta’lim</h3><p>Moslashtirilgan ta’lim yondashuvlari.</p></div><div class='tile'><h3>🌍 Xorijiy resurslar</h3><p>Ochiq ilmiy manbalar va qonuniy havolalar.</p></div></div><p class='muted'>Obuna holati: "+(d.premium?"Faol":"Sinov yoki bepul kirish")+"</p>";}catch(e){el.textContent="Ulanishda xatolik. Keyinroq urinib ko‘ring."}}
+async function loadSpecialist(){const el=document.getElementById("specialistContent");try{const r=await fetch("/api/me");const d=await r.json();if(!d.authorized||!["specialist","admin"].includes(d.kind)){el.innerHTML="<p>🔒 Bo‘lim yopiq. Telegram botdan ruxsat havolasini oling.</p>";return}document.getElementById("library").style.display="block";const items=lang==="ru"?[["🗣","Логопедия","Звуки речи, фонематическое восприятие, словарь и связная речь."],["👂","Сурдопедагогика","Обучение детей с нарушениями слуха."],["👁","Тифлопедагогика","Методики обучения детей с нарушениями зрения."],["🧩","Олигофренопедагогика","Поддержка обучения при интеллектуальных особенностях."],["🧠","Специальная педагогика","Индивидуальные образовательные маршруты и коррекция."],["🌈","Инклюзивное образование","Адаптация среды и совместное обучение."],["🧩","Аутизм: образовательные подходы","Структурированное обучение и визуальная поддержка."],["🧒","Детская психология","Развитие, общение и эмоциональные навыки."],["📋","Диагностика","Наблюдение, оценка и планирование занятий."],["✋","Коррекционные упражнения","Практические задания и развитие навыков."],["🌍","Зарубежные исследования","Международные научные публикации и рекомендации."],["📚","Открытые книги и пособия","Материалы с открытой лицензией или разрешением."]]:[["🗣","Logopediya","Nutq tovushlari, fonematik idrok, lug‘at va bog‘lanishli nutq."],["👂","Surdopedagogika","Eshitishida qiyinchiligi bo‘lgan bolalar ta’limi."],["👁","Tiflopedagogika","Ko‘rish imkoniyati cheklangan bolalar metodikalari."],["🧩","Oligofrenopedagogika","Intellektual rivojlanish xususiyatlarida ta’limni qo‘llab-quvvatlash."],["🧠","Maxsus pedagogika","Individual ta’lim yo‘nalishlari va korreksion yondashuv."],["🌈","Inklyuziv ta’lim","Ta’lim muhitini moslashtirish va hamkorlik."],["🧩","Autizm bo‘yicha metodikalar","Tuzilmali ta’lim va vizual ko‘mak."],["🧒","Bolalar psixologiyasi","Rivojlanish, muloqot va hissiy ko‘nikmalar."],["📋","Diagnostika","Kuzatish, baholash va mashg‘ulot rejalash."],["✋","Korreksion mashqlar","Amaliy topshiriqlar va ko‘nikmalarni rivojlantirish."],["🌍","Xorijiy tadqiqotlar","Xalqaro ilmiy maqolalar va tavsiyalar."],["📚","Ochiq kitoblar va qo‘llanmalar","Ochiq litsenziyali yoki ruxsat berilgan materiallar."]];document.getElementById("libraryTiles").innerHTML=items.map(x=>"<div class='tile'><h3>"+x[0]+" "+x[1]+"</h3><p>"+x[2]+"</p></div>").join("");document.getElementById("libraryNote").textContent=lang==="ru"?"Полные тексты защищённых авторским правом книг размещаются только с разрешения правообладателя; для остальных будут доступны законные ссылки и описания.":"Mualliflik huquqi bilan himoyalangan kitoblarning to‘liq matni faqat ruxsat bilan joylanadi; qolganlari uchun qonuniy havola va tavsif beriladi.";el.innerHTML="<p>🔐 Telegram orqali tasdiqlandi. Quyida mutaxassislar kutubxonasi bo‘limlari mavjud.</p><p class='muted'>Obuna holati: "+(d.premium?"Faol":"Sinov muddati yoki obuna yo‘q")+"</p>";}catch(e){el.textContent="Ulanishda xatolik. Keyinroq urinib ko‘ring."}}
 async function loadProgress(){try{let r=await fetch("/api/progress?child_key="+encodeURIComponent(childKey));let d=await r.json();document.getElementById("points").textContent=d.points;document.getElementById("level").textContent=d.points>=50?"Bilimdon":d.points>=20?"Zukko":"Boshlovchi";(d.completed||[]).forEach(t=>{let f=document.getElementById(t+"-f");if(f)f.textContent="Bajarilgan ⭐"})}catch(e){}}
 async function complete(task){if(!document.getElementById("consent").checked){document.getElementById(task+"-f").textContent="Natijani saqlash uchun ota-ona yoki vasiy roziligi kerak.";return}try{let r=await fetch("/api/complete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({child_key:childKey,task,guardian_consent:true})});let d=await r.json();if(!r.ok)throw Error(d.detail||"error");document.getElementById("points").textContent=d.points;document.getElementById(task+"-f").textContent=d.already?"Bu mashq avval bajarilgan.":"Barakalla! +10 ball ⭐";}catch(e){document.getElementById(task+"-f").textContent=e.message}}
 function speak(text){if("speechSynthesis"in window){speechSynthesis.cancel();let u=new SpeechSynthesisUtterance(text);u.lang=lang==="ru"?"ru-RU":"uz-UZ";speechSynthesis.speak(u)}}
 async function loadStream(){try{let r=await fetch("/api/stream"),d=await r.json();let t=document.getElementById("streamText"),a=document.getElementById("streamLink");if(d.status==="live"&&d.url){t.textContent="Jonli efir boshlandi.";a.href=d.url;a.style.display="inline-flex";a.textContent="Jonli efirga ulanish"}else if(d.status==="planned"){t.textContent="Efir rejalashtirilgan: "+d.starts_at}else{t.textContent=d.status==="ended"?"Efir yakunlandi.":"Yaqin orada bo‘ladi.";a.style.display="none"}}catch(e){}}
-async function loadAdmin(){let el=document.getElementById("adminData");try{let r=await fetch("/api/admin/summary");if(!r.ok){el.textContent="Admin huquqi tasdiqlanmadi.";return}let d=await r.json();el.innerHTML="<b>Foydalanuvchilar:</b> "+d.users+"<br><b>Anonim bolalar profillari:</b> "+d.child_profiles+"<br><b>Jami ball:</b> "+d.points+"<br><b>Kutilayotgan Premium so‘rovlari:</b> "+d.pending+"<hr>"+d.requests.map(x=>"<div>So‘rov #"+x.id+" — Telegram ID "+x.telegram_id+" <button class='btn' onclick='approve("+x.id+")'>Tasdiqlash</button></div>").join("")}catch(e){el.textContent="Ma’lumotni yuklab bo‘lmadi."}}
-async function approve(id){let r=await fetch("/api/admin/approve/"+id,{method:"POST"});if(r.ok)loadAdmin()}
+async function loadAdmin(){let el=document.getElementById("adminData");try{let r=await fetch("/api/admin/summary");if(!r.ok){el.textContent="Admin huquqi tasdiqlanmadi.";return}let d=await r.json();el.innerHTML="<b>Foydalanuvchilar:</b> "+d.users+"<br><b>Anonim bolalar profillari:</b> "+d.child_profiles+"<br><b>Jami ball:</b> "+d.points+"<br><b>Kutilayotgan Premium so‘rovlari:</b> "+d.pending+"<hr>"+d.requests.map(x=>"<div>So‘rov #"+x.id+" — Telegram ID "+x.telegram_id+" <button class='btn' onclick='approve("+x.id+")'>Tasdiqlash</button> <button class='btn light' onclick='reject("+x.id+")'>Rad etish</button></div>").join("")}catch(e){el.textContent="Ma’lumotni yuklab bo‘lmadi."}}
+async function approve(id){let r=await fetch("/api/admin/approve/"+id,{method:"POST"});if(r.ok)loadAdmin();else alert("Tasdiqlashda xatolik")}
+async function reject(id){let r=await fetch("/api/admin/reject/"+id,{method:"POST"});if(r.ok)loadAdmin();else alert("Rad etishda xatolik")}
 const mode=new URLSearchParams(location.search).get("mode");if(mode==="kids"||mode==="specialist"||mode==="admin")openMode(mode);loadStream();setInterval(loadStream,30000);
 </script></body></html>"""
