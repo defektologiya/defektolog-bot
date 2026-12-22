@@ -168,9 +168,9 @@ async def start_handler(message: Message):
         input_field_placeholder="Bo‘limni tanlang 👇",
     )
     await message.answer(
-        "Assalomu alaykum! 🌿 Defektologiya botiga xush kelibsiz.\\n\\n"
-        "📚 Ma'lumotlar, 🧠 testlar, 🎮 o‘yinlar, 🧩 jumboqlar va boshqa bo‘limlardan foydalaning.\\n"
-        f"{trial_text}\\n\\n⭐ Premium: 10 000 so‘m / 30 kun.",
+        "Assalomu alaykum! 🌿 Defektologiya botiga xush kelibsiz.\n\n"
+        "📚 Ma'lumotlar, 🧠 testlar, 🎮 o‘yinlar, 🧩 jumboqlar va boshqa bo‘limlardan foydalaning.\n"
+        f"{trial_text}\n\n⭐ Premium: 10 000 so‘m / 30 kun.",
         reply_markup=keyboard
     )
 
@@ -285,21 +285,21 @@ async def menu_handler(message: Message):
         await message.answer("Asosiy menyu 👇", reply_markup=keyboard)
     elif text == "📚 Ma'lumotlar":
         await message.answer(
-            "📚 <b>Defektologiya bo‘yicha ma’lumotlar</b>\\n\\n"
-            "🗣 Logopediya — nutq va tovushlar bilan ishlash.\\n"
-            "👂 Surdopedagogika — eshitishida qiyinchiligi bo‘lgan bolalarni qo‘llab-quvvatlash.\\n"
-            "👁 Tiflopedagogika — ko‘rish imkoniyatiga mos ta’lim.\\n"
-            "🧩 Maxsus pedagogika — individual ta’lim va korreksion yondashuv.\\n"
-            "🌈 Inklyuziv ta’lim — hamma uchun mos ta’lim muhiti.\\n"
-            "📋 Diagnostika — kuzatish va mashg‘ulotni rejalash.\\n\\n"
+            "📚 <b>Defektologiya bo‘yicha ma’lumotlar</b>\n\n"
+            "🗣 Logopediya — nutq va tovushlar bilan ishlash.\n"
+            "👂 Surdopedagogika — eshitishida qiyinchiligi bo‘lgan bolalarni qo‘llab-quvvatlash.\n"
+            "👁 Tiflopedagogika — ko‘rish imkoniyatiga mos ta’lim.\n"
+            "🧩 Maxsus pedagogika — individual ta’lim va korreksion yondashuv.\n"
+            "🌈 Inklyuziv ta’lim — hamma uchun mos ta’lim muhiti.\n"
+            "📋 Diagnostika — kuzatish va mashg‘ulotni rejalash.\n\n"
             "Batafsil metodik materiallar uchun «📖 Kutubxona» bo‘limini tanlang.",
             parse_mode="HTML"
         )
     elif text == "🧠 Testlar":
         await message.answer(
-            "🧠 <b>Bilimingizni sinab ko‘ring</b>\\n\\n"
-            "1. Fonematik idrok nimani anglatadi?\\n"
-            "A) Ranglarni farqlash\\nB) Nutq tovushlarini farqlash\\nC) Sonlarni sanash\\n\\n"
+            "🧠 <b>Bilimingizni sinab ko‘ring</b>\n\n"
+            "1. Fonematik idrok nimani anglatadi?\n"
+            "A) Ranglarni farqlash\nB) Nutq tovushlarini farqlash\nC) Sonlarni sanash\n\n"
             "Javobingizni A, B yoki C shaklida yuboring.",
             parse_mode="HTML"
         )
@@ -310,18 +310,18 @@ async def menu_handler(message: Message):
             await message.answer("🔎 Yana urinib ko‘ring. To‘g‘ri javob: B — nutq tovushlarini farqlash.")
     elif text == "🎮 O'yinlar":
         await message.answer(
-            "🎮 <b>Rivojlantiruvchi o‘yinlar</b>\\n\\n"
-            "1️⃣ «Ortiqchasini top»: olma, nok, sabzi, shaftoli.\\n"
-            "2️⃣ «So‘zni davom ettir»: bo-la, ki-tob, mak-tab.\\n"
-            "3️⃣ «Diqqat»: ⭐ ⭐ 🌙 ⭐ — qaysi belgi boshqacha?\\n\\n"
+            "🎮 <b>Rivojlantiruvchi o‘yinlar</b>\n\n"
+            "1️⃣ «Ortiqchasini top»: olma, nok, sabzi, shaftoli.\n"
+            "2️⃣ «So‘zni davom ettir»: bo-la, ki-tob, mak-tab.\n"
+            "3️⃣ «Diqqat»: ⭐ ⭐ 🌙 ⭐ — qaysi belgi boshqacha?\n\n"
             "Javobingizni yozib yuboring.",
             parse_mode="HTML"
         )
     elif text == "🧩 Jumboqlar":
         await message.answer(
-            "🧩 <b>Jumboqlar</b>\\n\\n"
-            "1. O‘zi dumaloq, osmonda porlar, tunda ko‘rinib yo‘lni yoritар. Bu nima?\\n"
-            "2. Varaqlari bor, lekin daraxt emas. Bu nima?\\n"
+            "🧩 <b>Jumboqlar</b>\n\n"
+            "1. O‘zi dumaloq, osmonda porlar, tunda ko‘rinib yo‘lni yoritар. Bu nima?\n"
+            "2. Varaqlari bor, lekin daraxt emas. Bu nima?\n"
             "Javoblaringizni yuboring!",
             parse_mode="HTML"
         )
@@ -331,7 +331,7 @@ async def menu_handler(message: Message):
             rows = await c.fetch("SELECT points FROM child_progress ORDER BY points DESC LIMIT 10")
         if rows:
             lines = [f"{i}. ⭐ {r['points']} ball" for i, r in enumerate(rows, 1)]
-            await message.answer("🏆 <b>Faollik reytingi</b>\\n\\n" + "\\n".join(lines), parse_mode="HTML")
+            await message.answer("🏆 <b>Faollik reytingi</b>\n\n" + "\n".join(lines), parse_mode="HTML")
         else:
             await message.answer("🏆 Reyting hozircha bo‘sh. Bolalar bo‘limidagi mashqlarni bajaring!")
     elif text == "👤 Profil":
@@ -345,15 +345,15 @@ async def menu_handler(message: Message):
         elif u and u["trial_until"] and u["trial_until"] > now():
             status, until = "🎁 Sinov muddati faol", u["trial_until"].strftime("%d.%m.%Y %H:%M")
         await message.answer(
-            f"👤 <b>Profilingiz</b>\\n\\n🆔 Telegram ID: <code>{message.from_user.id}</code>\\n"
-            f"📌 Holat: {status}\\n" + (f"📅 Amal qilish muddati: {until}" if until else ""),
+            f"👤 <b>Profilingiz</b>\n\n🆔 Telegram ID: <code>{message.from_user.id}</code>\n"
+            f"📌 Holat: {status}\n" + (f"📅 Amal qilish muddati: {until}" if until else ""),
             parse_mode="HTML"
         )
     elif text == "📖 Kutubxona":
         link = await make_link(message.from_user.id, "specialist")
         await message.answer(
-            "📖 <b>Elektron kutubxona</b>\\nDefektologiya bo‘limi bot orqali tasdiqlanadi. "
-            "Quyidagi havola 15 daqiqa amal qiladi:\\n" + link,
+            "📖 <b>Elektron kutubxona</b>\nDefektologiya bo‘limi bot orqali tasdiqlanadi. "
+            "Quyidagi havola 15 daqiqa amal qiladi:\n" + link,
             parse_mode="HTML"
         )
     elif text == "⭐ Premium":
@@ -371,8 +371,8 @@ async def menu_handler(message: Message):
             await message.answer("📺 Jonli efir — yaqin orada bo‘ladi. Admin xabar berganidan keyin ulanish mumkin.")
     elif text == "🌐 Sayt":
         await message.answer(
-            "🌐 <b>Defektologiya platformasi</b>\\n"
-            f"🧸 Bolalar bo‘limi: {SITE_URL}/?mode=kids\\n"
+            "🌐 <b>Defektologiya platformasi</b>\n"
+            f"🧸 Bolalar bo‘limi: {SITE_URL}/?mode=kids\n"
             "👩‍🏫 Mutaxassislar bo‘limi: «📖 Kutubxona» tugmasi orqali botdan ruxsat oling.",
             parse_mode="HTML"
         )
