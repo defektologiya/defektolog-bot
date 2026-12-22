@@ -13,7 +13,7 @@ from urllib.parse import quote
 import asyncpg
 from aiogram import Bot, Dispatcher
 from aiogram.filters import Command, CommandStart
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, Message
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton, Message, ReplyKeyboardMarkup
 from fastapi import FastAPI, Request, HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse, FileResponse
 
@@ -156,16 +156,21 @@ async def start_handler(message: Message):
         else:
             await c.execute("UPDATE users SET username=$2 WHERE telegram_id=$1", tg_id, message.from_user.username)
             trial_text = "Sizning hisobingiz topildi."
-    specialist = await make_link(tg_id, "specialist")
-    keyboard = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="👩‍🏫 Defektologiya bo‘limi", url=specialist)],
-        [InlineKeyboardButton(text="🧸 Bolalar bo‘limi", url=f"{SITE_URL}/?mode=kids")],
-        [InlineKeyboardButton(text="⭐ Premium / obuna", url="https://t.me/Defektolog1bot?start=premium")],
-    ])
+    keyboard = ReplyKeyboardMarkup(
+        keyboard=[
+            [KeyboardButton(text="📚 Ma'lumotlar"), KeyboardButton(text="🧠 Testlar")],
+            [KeyboardButton(text="🎮 O'yinlar"), KeyboardButton(text="🧩 Jumboqlar")],
+            [KeyboardButton(text="🏆 Reyting"), KeyboardButton(text="👤 Profil")],
+            [KeyboardButton(text="📖 Kutubxona"), KeyboardButton(text="⭐ Premium")],
+            [KeyboardButton(text="📺 Jonli efir"), KeyboardButton(text="🌐 Sayt")],
+        ],
+        resize_keyboard=True,
+        input_field_placeholder="Bo‘limni tanlang 👇",
+    )
     await message.answer(
-        "Assalomu alaykum! 🌿 Defektologiya platformasiga xush kelibsiz.\n\n"
-        "Kerakli bo‘limni tanlang. Defektologiya bo‘limiga kirish bot orqali tasdiqlanadi.\n"
-        f"{trial_text}\n\nPremium: 10 000 so‘m / 30 kun.",
+        "Assalomu alaykum! 🌿 Defektologiya botiga xush kelibsiz.\\n\\n"
+        "📚 Ma'lumotlar, 🧠 testlar, 🎮 o‘yinlar, 🧩 jumboqlar va boshqa bo‘limlardan foydalaning.\\n"
+        f"{trial_text}\\n\\n⭐ Premium: 10 000 so‘m / 30 kun.",
         reply_markup=keyboard
     )
 
@@ -263,6 +268,114 @@ async def stream_end(message: Message):
     p=await db()
     async with p.acquire() as c: await c.execute("UPDATE stream_state SET status='ended',url=NULL,updated_at=NOW() WHERE id=1")
     await message.answer("Jonli efir yakunlandi.")
+
+@dp.message()
+async def menu_handler(message: Message):
+    text = (message.text or "").strip()
+    if text == "/menu":
+        keyboard = ReplyKeyboardMarkup(
+            keyboard=[
+                [KeyboardButton(text="📚 Ma'lumotlar"), KeyboardButton(text="🧠 Testlar")],
+                [KeyboardButton(text="🎮 O'yinlar"), KeyboardButton(text="🧩 Jumboqlar")],
+                [KeyboardButton(text="🏆 Reyting"), KeyboardButton(text="👤 Profil")],
+                [KeyboardButton(text="📖 Kutubxona"), KeyboardButton(text="⭐ Premium")],
+                [KeyboardButton(text="📺 Jonli efir"), KeyboardButton(text="🌐 Sayt")],
+            ], resize_keyboard=True, input_field_placeholder="Bo‘limni tanlang 👇"
+        )
+        await message.answer("Asosiy menyu 👇", reply_markup=keyboard)
+    elif text == "📚 Ma'lumotlar":
+        await message.answer(
+            "📚 <b>Defektologiya bo‘yicha ma’lumotlar</b>\\n\\n"
+            "🗣 Logopediya — nutq va tovushlar bilan ishlash.\\n"
+            "👂 Surdopedagogika — eshitishida qiyinchiligi bo‘lgan bolalarni qo‘llab-quvvatlash.\\n"
+            "👁 Tiflopedagogika — ko‘rish imkoniyatiga mos ta’lim.\\n"
+            "🧩 Maxsus pedagogika — individual ta’lim va korreksion yondashuv.\\n"
+            "🌈 Inklyuziv ta’lim — hamma uchun mos ta’lim muhiti.\\n"
+            "📋 Diagnostika — kuzatish va mashg‘ulotni rejalash.\\n\\n"
+            "Batafsil metodik materiallar uchun «📖 Kutubxona» bo‘limini tanlang.",
+            parse_mode="HTML"
+        )
+    elif text == "🧠 Testlar":
+        await message.answer(
+            "🧠 <b>Bilimingizni sinab ko‘ring</b>\\n\\n"
+            "1. Fonematik idrok nimani anglatadi?\\n"
+            "A) Ranglarni farqlash\\nB) Nutq tovushlarini farqlash\\nC) Sonlarni sanash\\n\\n"
+            "Javobingizni A, B yoki C shaklida yuboring.",
+            parse_mode="HTML"
+        )
+    elif text.upper() in {"A", "B", "C"}:
+        if text.upper() == "B":
+            await message.answer("✅ To‘g‘ri! Fonematik idrok — nutq tovushlarini eshitib farqlash qobiliyati.")
+        else:
+            await message.answer("🔎 Yana urinib ko‘ring. To‘g‘ri javob: B — nutq tovushlarini farqlash.")
+    elif text == "🎮 O'yinlar":
+        await message.answer(
+            "🎮 <b>Rivojlantiruvchi o‘yinlar</b>\\n\\n"
+            "1️⃣ «Ortiqchasini top»: olma, nok, sabzi, shaftoli.\\n"
+            "2️⃣ «So‘zni davom ettir»: bo-la, ki-tob, mak-tab.\\n"
+            "3️⃣ «Diqqat»: ⭐ ⭐ 🌙 ⭐ — qaysi belgi boshqacha?\\n\\n"
+            "Javobingizni yozib yuboring.",
+            parse_mode="HTML"
+        )
+    elif text == "🧩 Jumboqlar":
+        await message.answer(
+            "🧩 <b>Jumboqlar</b>\\n\\n"
+            "1. O‘zi dumaloq, osmonda porlar, tunda ko‘rinib yo‘lni yoritар. Bu nima?\\n"
+            "2. Varaqlari bor, lekin daraxt emas. Bu nima?\\n"
+            "Javoblaringizni yuboring!",
+            parse_mode="HTML"
+        )
+    elif text == "🏆 Reyting":
+        p = await db()
+        async with p.acquire() as c:
+            rows = await c.fetch("SELECT points FROM child_progress ORDER BY points DESC LIMIT 10")
+        if rows:
+            lines = [f"{i}. ⭐ {r['points']} ball" for i, r in enumerate(rows, 1)]
+            await message.answer("🏆 <b>Faollik reytingi</b>\\n\\n" + "\\n".join(lines), parse_mode="HTML")
+        else:
+            await message.answer("🏆 Reyting hozircha bo‘sh. Bolalar bo‘limidagi mashqlarni bajaring!")
+    elif text == "👤 Profil":
+        p = await db()
+        async with p.acquire() as c:
+            u = await c.fetchrow("SELECT trial_until,premium_until FROM users WHERE telegram_id=$1", message.from_user.id)
+        status = "Oddiy foydalanuvchi"
+        until = ""
+        if u and u["premium_until"] and u["premium_until"] > now():
+            status, until = "⭐ Premium faol", u["premium_until"].strftime("%d.%m.%Y")
+        elif u and u["trial_until"] and u["trial_until"] > now():
+            status, until = "🎁 Sinov muddati faol", u["trial_until"].strftime("%d.%m.%Y %H:%M")
+        await message.answer(
+            f"👤 <b>Profilingiz</b>\\n\\n🆔 Telegram ID: <code>{message.from_user.id}</code>\\n"
+            f"📌 Holat: {status}\\n" + (f"📅 Amal qilish muddati: {until}" if until else ""),
+            parse_mode="HTML"
+        )
+    elif text == "📖 Kutubxona":
+        link = await make_link(message.from_user.id, "specialist")
+        await message.answer(
+            "📖 <b>Elektron kutubxona</b>\\nDefektologiya bo‘limi bot orqali tasdiqlanadi. "
+            "Quyidagi havola 15 daqiqa amal qiladi:\\n" + link,
+            parse_mode="HTML"
+        )
+    elif text == "⭐ Premium":
+        await premium_command(message)
+    elif text == "📺 Jonli efir":
+        p = await db()
+        async with p.acquire() as c:
+            r = await c.fetchrow("SELECT status,starts_at,url FROM stream_state WHERE id=1")
+        if r and r["status"] == "live" and r["url"]:
+            keyboard = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🔴 Efirga ulanish", url=r["url"])]])
+            await message.answer("📺 Jonli efir boshlandi!", reply_markup=keyboard)
+        elif r and r["status"] == "planned":
+            await message.answer(f"📺 Jonli efir rejalashtirilgan: {r['starts_at']}")
+        else:
+            await message.answer("📺 Jonli efir — yaqin orada bo‘ladi. Admin xabar berganidan keyin ulanish mumkin.")
+    elif text == "🌐 Sayt":
+        await message.answer(
+            "🌐 <b>Defektologiya platformasi</b>\\n"
+            f"🧸 Bolalar bo‘limi: {SITE_URL}/?mode=kids\\n"
+            "👩‍🏫 Mutaxassislar bo‘limi: «📖 Kutubxona» tugmasi orqali botdan ruxsat oling.",
+            parse_mode="HTML"
+        )
 
 async def run_bot():
     b=Bot(BOT_TOKEN)
