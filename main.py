@@ -324,7 +324,7 @@ async def complete(request: Request):
         points=(row["points"] if row else 0)+10
         await c.execute("""INSERT INTO child_progress(child_key,points,completed) VALUES($1,$2,$3::jsonb)
           ON CONFLICT(child_key) DO UPDATE SET points=EXCLUDED.points,completed=EXCLUDED.completed,updated_at=NOW()""",
-          digest(key),points,__import__("json").dumps(done))
+          digest(key),points,done)
     await notify_admin(f"🧸 Bolalar mashqi bajarildi. Anonim profil: {digest(key)[:10]}; mashq: {task}; jami ball: {points}.")
     return {"ok":True,"points":points,"completed":done}
 
