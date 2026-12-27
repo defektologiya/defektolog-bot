@@ -198,17 +198,17 @@ async def approve_premium(message: Message):
         await message.answer("Foydalanish: /approve SO‘ROV_ID"); return
     p=await db()
     async with p.acquire() as c:
-        req=await c.fetchrow("SELECT * FROM premium_requests WHERE id=$1 AND status='pending'",int(parts[1]))
-        if not req:
-            await message.answer("Kutilayotgan so‘rov topilmadi."); return
-        await c.execute("UPDATE premium_requests SET status='approved',decided_at=NOW() WHERE id=$1",req["id"])
-        await c.execute("""INSERT INTO users(telegram_id,trial_until,premium_starts_at,premium_until)
-          VALUES($1,NOW()+INTERVAL '24 hours',NOW()+INTERVAL '24 hours',NOW()+INTERVAL '31 days')
-          ON CONFLICT(telegram_id) DO UPDATE SET trial_until=NOW()+INTERVAL '24 hours',
-          premium_starts_at=NOW()+INTERVAL '24 hours',premium_until=NOW()+INTERVAL '31 days'""",req["telegram_id"])
-    await message.answer(f"Premium faollashtirildi: {req['telegram_id']} — 30 kun.")
+        async with c.transaction():
+            req=await c.fetchrow("UPDATE premium_requests SET status='approved',decided_at=NOW() WHERE id=$1 AND status='pending' RETURNING telegram_id",int(parts[1]))
+            if not req:
+                await message.answer("Kutilayotgan so‘rov topilmadi."); return
+            await c.execute("""INSERT INTO users(telegram_id,trial_until,premium_starts_at,premium_until)
+              VALUES($1,NOW()+INTERVAL '24 hours',NOW()+INTERVAL '24 hours',NOW()+INTERVAL '31 days')
+              ON CONFLICT(telegram_id) DO UPDATE SET trial_until=NOW()+INTERVAL '24 hours',
+              premium_starts_at=NOW()+INTERVAL '24 hours',premium_until=NOW()+INTERVAL '31 days'""",req["telegram_id"])
+    await message.answer(f"Premium tasdiqlandi: 24 soat bepul muddat, undan keyin 30 kun Premium.")
     try:
-        b=Bot(BOT_TOKEN); await b.send_message(req["telegram_id"],"⭐ Premium obunangiz admin tomonidan faollashtirildi. 30 kun foydalanishingiz mumkin."); await b.session.close()
+        b=Bot(BOT_TOKEN); await b.send_message(req["telegram_id"],"⭐ Premium tasdiqlandi! Avval 24 soat bepul foydalanasiz, so‘ng 30 kun Premium muddati boshlanadi."); await b.session.close()
     except Exception: pass
 
 @dp.message(Command("reject"))
@@ -516,13 +516,13 @@ async def admin_approve(request_id:int,request:Request):
     if not s or s["kind"]!="admin" or s["telegram_id"]!=ADMIN_ID: raise HTTPException(403,"Admin only")
     p=await db()
     async with p.acquire() as c:
-        r=await c.fetchrow("SELECT telegram_id FROM premium_requests WHERE id=$1 AND status='pending'",request_id)
-        if not r: raise HTTPException(404,"Request not found")
-        await c.execute("UPDATE premium_requests SET status='approved',decided_at=NOW() WHERE id=$1",request_id)
-        await c.execute("""INSERT INTO users(telegram_id,trial_until,premium_starts_at,premium_until)
-          VALUES($1,NOW()+INTERVAL '24 hours',NOW()+INTERVAL '24 hours',NOW()+INTERVAL '31 days')
-          ON CONFLICT(telegram_id) DO UPDATE SET trial_until=NOW()+INTERVAL '24 hours',
-          premium_starts_at=NOW()+INTERVAL '24 hours',premium_until=NOW()+INTERVAL '31 days'""",r["telegram_id"])
+        async with c.transaction():
+            r=await c.fetchrow("UPDATE premium_requests SET status='approved',decided_at=NOW() WHERE id=$1 AND status='pending' RETURNING telegram_id",request_id)
+            if not r: raise HTTPException(404,"Request not found")
+            await c.execute("""INSERT INTO users(telegram_id,trial_until,premium_starts_at,premium_until)
+              VALUES($1,NOW()+INTERVAL '24 hours',NOW()+INTERVAL '24 hours',NOW()+INTERVAL '31 days')
+              ON CONFLICT(telegram_id) DO UPDATE SET trial_until=NOW()+INTERVAL '24 hours',
+              premium_starts_at=NOW()+INTERVAL '24 hours',premium_until=NOW()+INTERVAL '31 days'""",r["telegram_id"])
     try:
         b=Bot(BOT_TOKEN)
         try: await b.send_message(r["telegram_id"],"⭐ Premium obunangiz faollashtirildi. 30 kun foydalanishingiz mumkin.")
@@ -608,7 +608,7 @@ const books=lang==="ru"?[
 ];
 document.getElementById("libraryBooks").innerHTML=books.map(b=>"<div class='tile'><h3>📘 "+b[0]+"</h3><p>"+b[1]+"</p><a class='btn light' href='"+b[2]+"' target='_blank' rel='noopener noreferrer'>"+b[3]+"</a></div>").join("");
 document.getElementById("libraryNote").textContent=lang==="ru"?"Материалы открываются на официальных сайтах издателей. Лицензии CC BY-NC-SA не разрешают коммерческое распространение; защищённые книги доступны только по ссылкам правообладателей.":"Materiallar nashriyot va rasmiy tashkilotlarning saytlarida ochiladi. CC BY-NC-SA litsenziyasi tijoriy tarqatishga ruxsat bermaydi; mualliflik huquqi bilan himoyalangan kitoblar faqat rasmiy havola orqali beriladi.";
-el.innerHTML="<p>🔐 Telegram orqali tasdiqlandi. Quyida mutaxassislar kutubxonasi bo‘limlari mavjud.</p><p class='muted'>Obuna holati: "+(d.premium?"Faol":"Sinov muddati yoki obuna yo‘q")+"</p>";}catch(e){el.textContent="Ulanishda xatolik. Keyinroq urinib ko‘ring."}}
+el.innerHTML="<p>🔐 Telegram orqali tasdiqlandi. Quyida mutaxassislar kutubxonasi bo‘limlari mavjud.</p><p class='muted'>Obuna holati: "+(d.premium?"Premium faol":d.trial_active?"24 soatlik bepul muddat faol":"Premium faol emas")+"</p>";}catch(e){el.textContent="Ulanishda xatolik. Keyinroq urinib ko‘ring."}}
 async function loadProgress(){try{let r=await fetch("/api/progress?child_key="+encodeURIComponent(childKey));let d=await r.json();document.getElementById("points").textContent=d.points;document.getElementById("level").textContent=d.points>=50?"Bilimdon":d.points>=20?"Zukko":"Boshlovchi";(d.completed||[]).forEach(t=>{let f=document.getElementById(t+"-f");if(f)f.textContent="Bajarilgan ⭐"})}catch(e){}}
 async function complete(task){if(!document.getElementById("consent").checked){document.getElementById(task+"-f").textContent="Natijani saqlash uchun ota-ona yoki vasiy roziligi kerak.";return}try{let r=await fetch("/api/complete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({child_key:childKey,task,guardian_consent:true})});let d=await r.json();if(!r.ok)throw Error(d.detail||"error");document.getElementById("points").textContent=d.points;document.getElementById(task+"-f").textContent=d.already?"Bu mashq avval bajarilgan.":"Barakalla! +10 ball ⭐";}catch(e){document.getElementById(task+"-f").textContent=e.message}}
 function speak(text){if("speechSynthesis"in window){speechSynthesis.cancel();let u=new SpeechSynthesisUtterance(text);u.lang=lang==="ru"?"ru-RU":"uz-UZ";speechSynthesis.speak(u)}}
