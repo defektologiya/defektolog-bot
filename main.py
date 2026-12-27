@@ -107,6 +107,7 @@ async def db():
               starts_at TEXT, url TEXT, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             );
             ALTER TABLE users ADD COLUMN IF NOT EXISTS premium_starts_at TIMESTAMPTZ;
+            UPDATE users SET premium_starts_at=created_at WHERE premium_until IS NOT NULL AND premium_starts_at IS NULL;
             INSERT INTO stream_state(id,status) VALUES(1,'soon') ON CONFLICT(id) DO NOTHING;
             """)
     return pool
