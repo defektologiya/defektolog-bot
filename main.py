@@ -84,7 +84,7 @@ async def db():
             CREATE TABLE IF NOT EXISTS users(
               telegram_id BIGINT PRIMARY KEY, username TEXT, language TEXT NOT NULL DEFAULT 'uz',
               trial_until TIMESTAMPTZ, trial_used BOOLEAN NOT NULL DEFAULT FALSE,
-              premium_until TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+              premium_starts_at TIMESTAMPTZ, premium_until TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             );
             CREATE TABLE IF NOT EXISTS auth_tokens(
               token_hash TEXT PRIMARY KEY, telegram_id BIGINT NOT NULL, kind TEXT NOT NULL,
@@ -106,6 +106,7 @@ async def db():
               id INTEGER PRIMARY KEY CHECK(id=1), status TEXT NOT NULL DEFAULT 'soon',
               starts_at TEXT, url TEXT, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             );
+            ALTER TABLE users ADD COLUMN IF NOT EXISTS premium_starts_at TIMESTAMPTZ;
             INSERT INTO stream_state(id,status) VALUES(1,'soon') ON CONFLICT(id) DO NOTHING;
             """)
     return pool
@@ -201,8 +202,10 @@ async def approve_premium(message: Message):
         if not req:
             await message.answer("Kutilayotgan so‘rov topilmadi."); return
         await c.execute("UPDATE premium_requests SET status='approved',decided_at=NOW() WHERE id=$1",req["id"])
-        await c.execute("""INSERT INTO users(telegram_id,premium_until) VALUES($1,NOW()+INTERVAL '30 days')
-          ON CONFLICT(telegram_id) DO UPDATE SET premium_until=GREATEST(COALESCE(users.premium_until,NOW()),NOW())+INTERVAL '30 days'""",req["telegram_id"])
+        await c.execute("""INSERT INTO users(telegram_id,trial_until,premium_starts_at,premium_until)
+          VALUES($1,NOW()+INTERVAL '24 hours',NOW()+INTERVAL '24 hours',NOW()+INTERVAL '31 days')
+          ON CONFLICT(telegram_id) DO UPDATE SET trial_until=NOW()+INTERVAL '24 hours',
+          premium_starts_at=NOW()+INTERVAL '24 hours',premium_until=NOW()+INTERVAL '31 days'""",req["telegram_id"])
     await message.answer(f"Premium faollashtirildi: {req['telegram_id']} — 30 kun.")
     try:
         b=Bot(BOT_TOKEN); await b.send_message(req["telegram_id"],"⭐ Premium obunangiz admin tomonidan faollashtirildi. 30 kun foydalanishingiz mumkin."); await b.session.close()
@@ -337,10 +340,10 @@ async def menu_handler(message: Message):
     elif text == "👤 Profil":
         p = await db()
         async with p.acquire() as c:
-            u = await c.fetchrow("SELECT trial_until,premium_until FROM users WHERE telegram_id=$1", message.from_user.id)
+            u = await c.fetchrow("SELECT trial_until,premium_starts_at,premium_until FROM users WHERE telegram_id=$1", message.from_user.id)
         status = "Oddiy foydalanuvchi"
         until = ""
-        if u and u["premium_until"] and u["premium_until"] > now():
+        if u and u["premium_starts_at"] and u["premium_starts_at"] <= now() and u["premium_until"] and u["premium_until"] > now():
             status, until = "⭐ Premium faol", u["premium_until"].strftime("%d.%m.%Y")
         elif u and u["trial_until"] and u["trial_until"] > now():
             status, until = "🎁 Sinov muddati faol", u["trial_until"].strftime("%d.%m.%Y %H:%M")
@@ -448,9 +451,10 @@ async def me(request: Request):
     if not s: return {"authorized":False}
     p=await db()
     async with p.acquire() as c:
-        u=await c.fetchrow("SELECT trial_until,premium_until FROM users WHERE telegram_id=$1",s["telegram_id"])
-    active=(u["premium_until"] and u["premium_until"]>now()) or (u["trial_until"] and u["trial_until"]>now())
-    return {"authorized":True,"kind":s["kind"],"premium":bool(active),"trial_until":u["trial_until"].isoformat() if u["trial_until"] else None,"premium_until":u["premium_until"].isoformat() if u["premium_until"] else None}
+        u=await c.fetchrow("SELECT trial_until,premium_starts_at,premium_until FROM users WHERE telegram_id=$1",s["telegram_id"])
+    trial_active=bool(u["trial_until"] and u["trial_until"]>now())
+    premium_active=bool(u["premium_starts_at"] and u["premium_starts_at"]<=now() and u["premium_until"] and u["premium_until"]>now())
+    return {"authorized":True,"kind":s["kind"],"premium":premium_active,"trial_active":trial_active,"trial_until":u["trial_until"].isoformat() if u["trial_until"] else None,"premium_starts_at":u["premium_starts_at"].isoformat() if u["premium_starts_at"] else None,"premium_until":u["premium_until"].isoformat() if u["premium_until"] else None}
 
 @app.get("/api/stream")
 async def stream():
@@ -515,8 +519,10 @@ async def admin_approve(request_id:int,request:Request):
         r=await c.fetchrow("SELECT telegram_id FROM premium_requests WHERE id=$1 AND status='pending'",request_id)
         if not r: raise HTTPException(404,"Request not found")
         await c.execute("UPDATE premium_requests SET status='approved',decided_at=NOW() WHERE id=$1",request_id)
-        await c.execute("""INSERT INTO users(telegram_id,premium_until) VALUES($1,NOW()+INTERVAL '30 days')
-          ON CONFLICT(telegram_id) DO UPDATE SET premium_until=GREATEST(COALESCE(users.premium_until,NOW()),NOW())+INTERVAL '30 days'""",r["telegram_id"])
+        await c.execute("""INSERT INTO users(telegram_id,trial_until,premium_starts_at,premium_until)
+          VALUES($1,NOW()+INTERVAL '24 hours',NOW()+INTERVAL '24 hours',NOW()+INTERVAL '31 days')
+          ON CONFLICT(telegram_id) DO UPDATE SET trial_until=NOW()+INTERVAL '24 hours',
+          premium_starts_at=NOW()+INTERVAL '24 hours',premium_until=NOW()+INTERVAL '31 days'""",r["telegram_id"])
     try:
         b=Bot(BOT_TOKEN)
         try: await b.send_message(r["telegram_id"],"⭐ Premium obunangiz faollashtirildi. 30 kun foydalanishingiz mumkin.")
@@ -547,15 +553,15 @@ PAGE = r"""<!doctype html>
 <html lang="uz"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Defektologiya | Ta’lim va rivojlanish</title>
 <style>
-:root{--ink:#172b4d;--muted:#66758b;--blue:#2868a9;--mint:#e8f6f1;--line:#e5edf4;--paper:#f6f9fc;--orange:#ee9452;font-family:Inter,ui-sans-serif,system-ui,Arial}
-*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink)}a{color:inherit;text-decoration:none}
-header{background:#fff;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}.nav{max-width:1180px;margin:auto;padding:15px 22px;display:flex;align-items:center;justify-content:space-between;gap:16px}.brand{display:flex;gap:11px;align-items:center;font-weight:850;font-size:18px}.logo{width:42px;height:42px;border-radius:14px;background:linear-gradient(135deg,#d7f2e8,#dcecff);display:grid;place-items:center;font-size:22px}.navlinks{display:flex;gap:18px;align-items:center;color:#53647a;font-size:14px}.lang{border:1px solid var(--line);border-radius:10px;background:white;padding:9px}.wrap{max-width:1180px;margin:30px auto;padding:0 22px 60px}.hero{background:linear-gradient(120deg,#e5f4ee 0%,#eaf1fc 58%,#fff0e4 100%);border:1px solid #e0eee9;border-radius:28px;padding:42px;display:grid;grid-template-columns:1.25fr .75fr;gap:25px;align-items:center}.eyebrow{color:#28765c;font-weight:800;font-size:12px;letter-spacing:1.5px;text-transform:uppercase}.hero h1{font-size:clamp(30px,4vw,48px);line-height:1.1;margin:12px 0}.hero p{color:#52647b;line-height:1.7;max-width:620px}.heroart{min-height:220px;border-radius:24px;background:linear-gradient(145deg,#fff,#e6f6f0);display:grid;place-items:center;font-size:100px;box-shadow:inset 0 0 0 1px #ffffff}.btn{border:0;background:var(--blue);color:white;padding:13px 18px;border-radius:12px;font-weight:750;display:inline-flex;align-items:center;gap:8px;cursor:pointer}.btn.orange{background:var(--orange)}.btn.light{background:#eaf1f8;color:#244b76}.sectionhead{display:flex;justify-content:space-between;align-items:end;margin:34px 0 16px;gap:12px}.sectionhead h2{margin:0;font-size:24px}.sectionhead p{margin:5px 0 0;color:var(--muted)}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}.card{background:white;border:1px solid var(--line);border-radius:20px;padding:21px;box-shadow:0 8px 25px #203a6008}.card .ico{width:48px;height:48px;border-radius:15px;background:#edf6f2;display:grid;place-items:center;font-size:24px}.card h3{margin:14px 0 7px}.card p{color:var(--muted);line-height:1.55;font-size:14px}.pill{display:inline-block;border-radius:99px;background:#edf5f2;color:#39765f;padding:6px 10px;font-size:12px;font-weight:750}.panel{display:none;background:white;border:1px solid var(--line);border-radius:22px;padding:24px;margin-top:24px}.panel.active{display:block}.panel h2{margin-top:0}.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.tile{padding:16px;border-radius:15px;background:#f4f8fb;border:1px solid #edf1f5}.tile h3{margin:0 0 7px;font-size:16px}.tile p{color:var(--muted);font-size:14px;line-height:1.5;margin:0}.activity{background:#fffaf3;border:1px solid #f3e2c9;padding:18px;border-radius:16px;margin:14px 0}.activity button{margin:5px 5px 0 0}.feedback{min-height:22px;font-weight:750;color:#27765a}.score{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;background:#eef6f2;border-radius:16px;padding:16px;font-weight:800}.stream{background:#f3f7fc;border:1px dashed #b9cadc;border-radius:16px;padding:18px;margin-top:15px}.adminbox{background:#f6f9fc;border-radius:14px;padding:15px;margin:10px 0}.muted{color:var(--muted)}footer{border-top:1px solid var(--line);padding:25px;text-align:center;color:#8491a2;font-size:13px}
+:root{--ink:#20334b;--muted:#718096;--blue:#397b8e;--mint:#e7f5ef;--line:#e3ece9;--paper:#f5faf8;--orange:#e9a35b;--lav:#eeeafd;font-family:Inter,ui-sans-serif,system-ui,Arial}
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:radial-gradient(circle at 8% 12%,#e9f7f1 0,transparent 27%),radial-gradient(circle at 94% 34%,#f1edff 0,transparent 24%),var(--paper);color:var(--ink)}a{color:inherit;text-decoration:none}button,select{font:inherit}button:focus-visible,a:focus-visible,select:focus-visible{outline:3px solid #8cc9bd;outline-offset:3px}
+header{background:rgba(255,255,255,.9);backdrop-filter:blur(16px);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}.nav{max-width:1180px;margin:auto;padding:15px 22px;display:flex;align-items:center;justify-content:space-between;gap:16px}.brand{display:flex;gap:11px;align-items:center;font-weight:850;font-size:18px}.logo{width:42px;height:42px;border-radius:14px;background:linear-gradient(135deg,#d7f2e8,#dcecff);display:grid;place-items:center;font-size:22px}.navlinks{display:flex;gap:18px;align-items:center;color:#53647a;font-size:14px}.lang{border:1px solid var(--line);border-radius:10px;background:white;padding:9px}.wrap{max-width:1180px;margin:30px auto;padding:0 22px 60px}.hero{background:linear-gradient(120deg,#e5f4ee 0%,#eaf1fc 58%,#fff0e4 100%);border:1px solid #e0eee9;border-radius:30px;padding:42px;display:grid;grid-template-columns:1.25fr .75fr;gap:25px;align-items:center;box-shadow:0 18px 55px #294f4510}.eyebrow{color:#28765c;font-weight:800;font-size:12px;letter-spacing:1.5px;text-transform:uppercase}.hero h1{font-size:clamp(30px,4vw,48px);line-height:1.1;margin:12px 0}.hero p{color:#52647b;line-height:1.7;max-width:620px}.heroart{min-height:220px;border-radius:24px;background:radial-gradient(circle at 50% 38%,#fff 0 18%,transparent 19%),linear-gradient(145deg,#f5fffa,#e3f3ef 55%,#ece9ff);display:grid;place-items:center;font-size:100px;box-shadow:inset 0 0 0 1px #ffffff,0 14px 35px #365b5010}.btn{border:0;background:linear-gradient(135deg,#397b8e,#4d9b91);color:white;padding:13px 18px;border-radius:13px;font-weight:750;display:inline-flex;align-items:center;gap:8px;cursor:pointer;box-shadow:0 7px 16px #397b8e20;transition:transform .18s,filter .18s}.btn:hover{filter:brightness(1.04);transform:translateY(-1px)}.btn.orange{background:var(--orange)}.btn.light{background:#eaf1f8;color:#244b76}.sectionhead{display:flex;justify-content:space-between;align-items:end;margin:34px 0 16px;gap:12px}.sectionhead h2{margin:0;font-size:24px}.sectionhead p{margin:5px 0 0;color:var(--muted)}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}.card{background:white;border:1px solid var(--line);border-radius:20px;padding:21px;box-shadow:0 8px 25px #203a6008}.card .ico{width:48px;height:48px;border-radius:15px;background:#edf6f2;display:grid;place-items:center;font-size:24px}.card h3{margin:14px 0 7px}.card p{color:var(--muted);line-height:1.55;font-size:14px}.pill{display:inline-block;border-radius:99px;background:#edf5f2;color:#39765f;padding:6px 10px;font-size:12px;font-weight:750}.panel{display:none;background:rgba(255,255,255,.96);border:1px solid var(--line);border-radius:22px;padding:24px;margin-top:24px;box-shadow:0 12px 34px #294f4508}.panel.active{display:block}.panel h2{margin-top:0}.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.tile{padding:16px;border-radius:15px;background:linear-gradient(145deg,#f6fbf8,#f3f5fc);border:1px solid #e8efed}.tile h3{margin:0 0 7px;font-size:16px}.tile p{color:var(--muted);font-size:14px;line-height:1.5;margin:0}.activity{background:#fffaf3;border:1px solid #f3e2c9;padding:18px;border-radius:16px;margin:14px 0}.activity button{margin:5px 5px 0 0}.feedback{min-height:22px;font-weight:750;color:#27765a}.score{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;background:#eef6f2;border-radius:16px;padding:16px;font-weight:800}.stream{background:#f3f7fc;border:1px dashed #b9cadc;border-radius:16px;padding:18px;margin-top:15px}.adminbox{background:#f6f9fc;border-radius:14px;padding:15px;margin:10px 0}.muted{color:var(--muted)}footer{border-top:1px solid var(--line);padding:25px;text-align:center;color:#8491a2;font-size:13px}
 @media(max-width:800px){.hero{grid-template-columns:1fr;padding:27px}.heroart{min-height:130px;font-size:65px}.grid,.tiles{grid-template-columns:1fr 1fr}.navlinks a{display:none}}
 @media(max-width:520px){.grid,.tiles{grid-template-columns:1fr}.wrap{padding:0 14px 40px}.hero{padding:22px}.nav{padding:12px 14px}}
 </style></head><body>
 <header><nav class="nav"><a class="brand" href="/"><span class="logo">🌱</span><span>Defektologiya<br><small style="font-size:11px;color:#8190a2;font-weight:600">Ta’lim • Rivojlanish • Mehr</small></span></a><div class="navlinks"><a href="#directions">Yo‘nalishlar</a><a href="#children">Bolalar</a><a href="#library">Kutubxona</a><select class="lang" id="lang" aria-label="Til"><option value="uz">UZ</option><option value="ru">RU</option></select></div></nav></header>
 <main class="wrap">
-<section class="hero"><div><div class="eyebrow" data-i="eyebrow">BILIM VA RIVOJLANISH MAYDONI</div><h1 data-i="hero">Har bir bolaning imkoniyati — yangi qadam.</h1><p data-i="intro">Defektologlar, pedagoglar, ota-onalar va bolalar uchun yagona ta’lim platformasi. Metodik materiallar, rivojlantiruvchi mashqlar va foydali resurslar bir joyda.</p><a class="btn" href="#directions" data-i="explore">Platformani ko‘rish →</a></div><div class="heroart">📚🧩</div></section>
+<section class="hero"><div><div class="eyebrow" data-i="eyebrow">BILIM VA RIVOJLANISH MAYDONI</div><h1 data-i="hero">Har bir bolaning imkoniyati — yangi qadam.</h1><p data-i="intro">Defektologlar, pedagoglar, ota-onalar va bolalar uchun yagona ta’lim platformasi. Metodik materiallar, rivojlantiruvchi mashqlar va foydali resurslar bir joyda.</p><a class="btn" href="#directions" data-i="explore">Platformani ko‘rish →</a></div><div class="heroart" role="img" aria-label="Defektologiya, nutq va rivojlanish">🧠🗣️🌱</div></section>
 <div class="sectionhead" id="directions"><div><h2 data-i="directions">Asosiy yo‘nalishlar</h2><p data-i="directionSub">Kerakli bo‘limni tanlang</p></div></div>
 <div class="grid">
 <article class="card"><div class="ico">👩‍🏫</div><span class="pill">Mutaxassislar</span><h3 data-i="specialist">Defektologiya markazi</h3><p data-i="specialistText">Ilmiy-metodik manbalar, diagnostika, korreksion mashg‘ulotlar va amaliy tavsiyalar.</p><button class="btn" onclick="openMode('specialist')" data-i="enter">Kirish</button></article>
