@@ -26,7 +26,7 @@ ADMIN_ID = 6414357228
 PREMIUM_PRICE = 10000
 PREMIUM_DAYS = 30
 TRIAL_HOURS = 24
-BOOKS_DIR = Path(os.getenv("BOOKS_DIR", "/tmp/defektolog-books"))
+BOOKS_DIR = Path(os.getenv("BOOKS_DIR", "/data/books"))
 OPEN_BOOKS = {
     "disability-studies-inclusive-education.pdf": "https://openbooks.uct.ac.za/uct/catalog/download/51/77/2551?inline=1",
     "child-growth-and-development.pdf": "https://drive.google.com/uc?export=download&id=1B4e6oKPTFeUE9tXsJMcjsczb6Kj7EfEb",
